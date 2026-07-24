@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Proxy Pool — 代理池管理</title>
+<style>
+/* ═══ Reset & Base ═══ */
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#f6f9fc;--surface:#fff;--surface-hover:#fafbfd;
+  --primary:#635bff;--primary-dark:#0a2540;--primary-light:#a3a8ff;
+  --success:#00d924;--warning:#ff9f1c;--danger:#df1b41;
+  --text:#1a1f36;--text-muted:#697386;--text-light:#8c94a8;
+  --border:#e3e8ee;--border-light:#f0f3f7;
+  --radius:12px;--radius-sm:8px;
+  --shadow:0 2px 5px rgba(50,50,93,.08),0 1px 2px rgba(0,0,0,.06);
+  --shadow-lg:0 7px 14px rgba(50,50,93,.1),0 3px 6px rgba(0,0,0,.08);
+  --shadow-glow:0 0 0 3px rgba(99,91,255,.12);
+  --mono:'SF Mono','Fira Code',Consolas,'Courier New',monospace;
+  --font:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',Roboto,sans-serif;
+}
+body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased}
+a{color:var(--primary);text-decoration:none}
+button{font-family:inherit;cursor:pointer;border:none;outline:none}
+
+/* ═══ Layout ═══ */
+.app{max-width:1280px;margin:0 auto;padding:0 24px 48px}
+
+/* ═══ Header ═══ */
+.header{display:flex;align-items:center;justify-content:space-between;padding:20px 0;position:sticky;top:0;z-index:100;
+  background:rgba(246,249,252,.85);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--border-light);margin-bottom:28px}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,var(--primary),#7a73ff);
+  display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(99,91,255,.3)}
+.logo svg{width:22px;height:22px;fill:#fff}
+.brand h1{font-size:18px;font-weight:700;letter-spacing:-.3px}
+.brand .sub{font-size:12px;color:var(--text-muted);font-weight:400}
+.header-actions{display:flex;align-items:center;gap:12px}
+
+/* ═══ Connection Badge ═══ */
+.conn-badge{display:flex;align-items:center;gap:8px;padding:6px 14px;border-radius:20px;font-size:12px;font-weight:600;
+  background:rgba(224,228,235,.5);color:var(--text-muted);transition:all .3s}
+.conn-badge.connected{background:rgba(0,217,36,.1);color:var(--success)}
+.conn-badge .dot{width:8px;height:8px;border-radius:50%;background:var(--text-light)}
+.conn-badge.connected .dot{background:var(--success);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+
+/* ═══ Buttons ═══ */
+.btn{display:inline-flex;align-items:center;gap:6px;padding:8px 18px;border-radius:var(--radius-sm);
+  font-size:13px;font-weight:600;transition:all .2s;white-space:nowrap}
+.btn-primary{background:var(--primary);color:#fff;box-shadow:0 4px 12px rgba(99,91,255,.25)}
+.btn-primary:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(99,91,255,.35)}
+.btn-danger{background:var(--danger);color:#fff}
+.btn-danger:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(223,27,65,.3)}
+.btn-ghost{background:transparent;color:var(--text-muted);border:1px solid var(--border)}
+.btn-ghost:hover{background:var(--surface);border-color:var(--primary-light);color:var(--primary)}
+.btn-sm{padding:5px 12px;font-size:12px;border-radius:6px}
+.btn:disabled{opacity:.5;cursor:not-allowed;transform:none!important}
+
+/* ═══ Stats Grid ═══ */
+.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;margin-bottom:28px}
+.stat-card{background:var(--surface);border-radius:var(--radius);padding:20px;box-shadow:var(--shadow);
+  border:1px solid var(--border-light);transition:all .3s;position:relative;overflow:hidden}
+.stat-card:hover{box-shadow:var(--shadow-lg);transform:translateY(-2px)}
+.stat-card::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;background:var(--primary);opacity:0;transition:opacity .3s}
+.stat-card:hover::before{opacity:1}
+.stat-card.green::before{background:var(--success)}
+.stat-card.red::before{background:var(--danger)}
+.stat-card.yellow::before{background:var(--warning)}
+.stat-card.blue::before{background:#3b82f6}
+.stat-label{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--text-light);font-weight:600;margin-bottom:8px}
+.stat-value{font-size:28px;font-weight:700;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.stat-sub{font-size:12px;color:var(--text-muted);margin-top:4px}
+
+/* ═══ Card ═══ */
+.card{background:var(--surface);border-radius:var(--radius);box-shadow:var(--shadow);
+  border:1px solid var(--border-light);overflow:hidden;margin-bottom:24px}
+.card-header{display:flex;align-items:center;justify-content:space-between;padding:18px 24px;border-bottom:1px solid var(--border-light)}
+.card-header h2{font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px}
+.card-header h2 .icon{width:18px;height:18px;opacity:.6}
+
+/* ═══ Toolbar ═══ */
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:16px 24px;border-bottom:1px solid var(--border-light)}
+.select,.input{padding:7px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;
+  background:var(--surface);color:var(--text);transition:all .2s;font-family:inherit}
+.select:focus,.input:focus{border-color:var(--primary);box-shadow:var(--shadow-glow)}
+.search-input{flex:1;min-width:200px}
+.toolbar .spacer{flex:1}
+
+/* ═══ Table ═══ */
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+thead th{text-align:left;padding:10px 16px;font-size:11px;text-transform:uppercase;letter-spacing:.6px;
+  color:var(--text-light);font-weight:600;background:var(--border-light);white-space:nowrap}
+thead th:first-child{padding-left:24px}
+thead th:last-child{padding-right:24px}
+tbody td{padding:11px 16px;border-bottom:1px solid var(--border-light);white-space:nowrap}
+tbody td:first-child{padding-left:24px}
+tbody td:last-child{padding-right:24px}
+tbody tr{transition:background .15s}
+tbody tr:hover{background:var(--surface-hover)}
+tbody tr:last-child td{border-bottom:none}
+.proto-badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;font-family:var(--mono)}
+.proto-http{background:rgba(59,130,246,.12);color:#2563eb}
+.proto-https{background:rgba(99,91,255,.12);color:var(--primary)}
+.proto-socks4{background:rgba(255,159,28,.12);color:#d97706}
+.proto-socks5{background:rgba(0,217,36,.12);color:#16a34a}
+.latency-bar{display:inline-flex;align-items:center;gap:6px}
+.latency-bar .bar{width:40px;height:4px;border-radius:2px;background:var(--border);overflow:hidden}
+.latency-bar .fill{height:100%;border-radius:2px;transition:width .3s}
+.lat-good{background:var(--success)}
+.lat-mid{background:var(--warning)}
+.lat-bad{background:var(--danger)}
+.anon-badge{font-size:11px;font-weight:600;padding:2px 8px;border-radius:4px}
+.anon-elite{background:rgba(0,217,36,.12);color:#16a34a}
+.anon-anonymous{background:rgba(59,130,246,.12);color:#2563eb}
+.anon-transparent{background:rgba(255,159,28,.12);color:#d97706}
+.anon-unknown{background:rgba(140,148,168,.12);color:var(--text-muted)}
+.country-flag{font-size:16px;margin-right:4px;vertical-align:middle}
+
+/* ═══ Distribution Charts ═══ */
+.dist-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding:24px}
+.dist-section h3{font-size:13px;font-weight:600;color:var(--text-muted);margin-bottom:14px;text-transform:uppercase;letter-spacing:.5px}
+.dist-bar{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.dist-label{width:80px;font-size:12px;font-weight:600;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dist-track{flex:1;height:22px;background:var(--border-light);border-radius:6px;overflow:hidden;position:relative}
+.dist-fill{height:100%;border-radius:6px;transition:width .6s cubic-bezier(.4,0,.2,1);display:flex;align-items:center;justify-content:flex-end;padding-right:8px;font-size:11px;font-weight:600;color:#fff;min-width:24px}
+
+/* ═══ Connect Panel ═══ */
+.connect-panel{background:linear-gradient(135deg,rgba(99,91,255,.04),rgba(122,115,255,.08));
+  border:1px solid rgba(99,91,255,.15);border-radius:var(--radius);padding:24px;margin-bottom:24px}
+.connect-panel-inner{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.connect-info{flex:1;min-width:300px}
+.connect-info h3{font-size:16px;font-weight:700;margin-bottom:6px}
+.connect-info p{font-size:13px;color:var(--text-muted)}
+.connect-info .proxy-addr{font-family:var(--mono);font-size:13px;color:var(--primary);font-weight:600;background:rgba(99,91,255,.08);padding:4px 10px;border-radius:6px;display:inline-block;margin-top:8px}
+.connect-actions{display:flex;gap:10px}
+.cmd-hint{margin-top:12px;padding:12px 16px;background:var(--primary-dark);border-radius:var(--radius-sm);
+  font-family:var(--mono);font-size:12px;color:#a3a8ff;overflow-x:auto;line-height:1.8;white-space:pre}
+.cmd-hint .copy-btn{float:right;color:var(--primary-light);font-size:11px;cursor:pointer;font-family:var(--font)}
+.cmd-hint .copy-btn:hover{color:#fff}
+
+/* ═══ Spinner ═══ */
+.spinner{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .6s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ═══ Empty State ═══ */
+.empty{text-align:center;padding:48px 24px;color:var(--text-muted)}
+.empty .icon{font-size:36px;margin-bottom:12px;opacity:.4}
+.empty p{margin-bottom:4px}
+.empty .hint{font-size:12px;color:var(--text-light)}
+
+/* ═══ Toast ═══ */
+.toast{position:fixed;bottom:24px;right:24px;padding:14px 20px;border-radius:var(--radius-sm);
+  background:var(--primary-dark);color:#fff;font-size:13px;font-weight:500;box-shadow:var(--shadow-lg);
+  transform:translateY(100px);opacity:0;transition:all .3s;z-index:200;max-width:380px}
+.toast.show{transform:translateY(0);opacity:1}
+.toast.success{background:#0d6b2f}
+.toast.error{background:var(--danger)}
+
+/* ═══ Responsive ═══ */
+@media(max-width:768px){
+  .dist-grid{grid-template-columns:1fr}
+  .stats-grid{grid-template-columns:repeat(2,1fr)}
+  .header{flex-direction:column;gap:12px;align-items:flex-start}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ═══ Header ═══ -->
+  <header class="header">
+    <div class="brand">
+      <div class="logo">
+        <svg viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 1.74.5 3.37 1.41 4.84.95 1.54 2.2 2.86 3.16 4.4.47.75.81 1.45 1.17 2.26.26.55.47 1.5 1.26 1.5s1-.95 1.25-1.5c.37-.81.7-1.51 1.17-2.26.96-1.53 2.21-2.85 3.16-4.4C18.5 12.37 19 10.74 19 9c0-3.87-3.13-7-7-7zm0 9.75c-1.52 0-2.75-1.23-2.75-2.75S10.48 6.25 12 6.25s2.75 1.23 2.75 2.75S13.52 11.75 12 11.75z"/></svg>
+      </div>
+      <div>
+        <h1>Proxy Pool</h1>
+        <div class="sub">开放代理池 · 自动爬取 · 滚动更新</div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <div class="conn-badge" id="connBadge">
+        <span class="dot"></span>
+        <span id="connText">未连接</span>
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="refreshPool()" id="refreshBtn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 12a9 9 0 11-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+        刷新池
+      </button>
+    </div>
+  </header>
+
+  <!-- ═══ Stats ═══ -->
+  <div class="stats-grid" id="statsGrid">
+    <div class="stat-card green">
+      <div class="stat-label">存活代理</div>
+      <div class="stat-value" id="statAlive">—</div>
+      <div class="stat-sub" id="statAliveSub">可用代理数量</div>
+    </div>
+    <div class="stat-card blue">
+      <div class="stat-label">代理总数</div>
+      <div class="stat-value" id="statTotal">—</div>
+      <div class="stat-sub" id="statTotalSub">爬取到的代理</div>
+    </div>
+    <div class="stat-card yellow">
+      <div class="stat-label">待验证</div>
+      <div class="stat-value" id="statUnchecked">—</div>
+      <div class="stat-sub" id="statUncheckedSub">新爬取未检测</div>
+    </div>
+    <div class="stat-card red">
+      <div class="stat-label">已失效</div>
+      <div class="stat-value" id="statDead">—</div>
+      <div class="stat-sub" id="statDeadSub">连接失败的代理</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">平均延迟</div>
+      <div class="stat-value" id="statAvgLatency">—</div>
+      <div class="stat-sub" id="statMinLatency">最低: —</div>
+    </div>
+  </div>
+
+  <!-- ═══ Connect Panel ═══ -->
+  <div class="connect-panel">
+    <div class="connect-panel-inner">
+      <div class="connect-info">
+        <h3 id="connectTitle">一键代理连接</h3>
+        <p id="connectDesc">从代理池中自动选择延迟最低的可用代理，一键设置系统代理</p>
+        <div class="proxy-addr" id="currentProxyAddr" style="display:none"></div>
+        <div class="cmd-hint" id="cmdHint" style="display:none">
+          <span class="copy-btn" onclick="copyCmd()">复制</span>
+          <span id="cmdText"></span>
+        </div>
+      </div>
+      <div class="connect-actions">
+        <select class="select" id="connectCountry" style="min-width:140px">
+          <option value="">全球 (自动)</option>
+        </select>
+        <select class="select" id="connectProto">
+          <option value="">自动协议</option>
+          <option value="http">HTTP</option>
+          <option value="socks5">SOCKS5</option>
+        </select>
+        <button class="btn btn-primary" onclick="connectProxy()" id="connectBtn">
+          连接代理
+        </button>
+        <button class="btn btn-danger" onclick="disconnectProxy()" id="disconnectBtn" style="display:none">
+          断开连接
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ Distribution ═══ -->
+  <div class="card">
+    <div class="card-header">
+      <h2>
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
+        分布统计
+      </h2>
+    </div>
+    <div class="dist-grid">
+      <div class="dist-section">
+        <h3>协议分布</h3>
+        <div id="protoDist"></div>
+      </div>
+      <div class="dist-section">
+        <h3>国家/地区 TOP 15</h3>
+        <div id="countryDist"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ Proxy Table ═══ -->
+  <div class="card">
+    <div class="card-header">
+      <h2>
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3h18v18H3z"/><path d="M3 9h18M9 21V9"/></svg>
+        代理列表
+      </h2>
+    </div>
+    <div class="toolbar">
+      <select class="select" id="filterProto" onchange="loadProxies()">
+        <option value="">全部协议</option>
+        <option value="http">HTTP</option>
+        <option value="https">HTTPS</option>
+        <option value="socks4">SOCKS4</option>
+        <option value="socks5">SOCKS5</option>
+      </select>
+      <select class="select" id="filterCountry" onchange="loadProxies()">
+        <option value="">全部国家</option>
+      </select>
+      <select class="select" id="filterAnon" onchange="loadProxies()">
+        <option value="">全部匿名性</option>
+        <option value="elite">Elite</option>
+        <option value="anonymous">Anonymous</option>
+        <option value="transparent">Transparent</option>
+        <option value="unknown">Unknown</option>
+      </select>
+      <select class="select" id="filterSort" onchange="loadProxies()">
+        <option value="latency">按延迟</option>
+        <option value="last_check">按检测时间</option>
+        <option value="success">按成功率</option>
+      </select>
+      <div class="spacer"></div>
+      <span style="font-size:12px;color:var(--text-muted)" id="proxyCount"></span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>协议</th>
+            <th>地址</th>
+            <th>延迟</th>
+            <th>国家</th>
+            <th>匿名性</th>
+            <th>来源</th>
+            <th>最后检测</th>
+          </tr>
+        </thead>
+        <tbody id="proxyTable"></tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ═══ State ═══
+let autoRefreshTimer = null;
+
+// ═══ API ═══
+async function api(path, method='GET') {
+  try {
+    const resp = await fetch(path, {method});
+    return await resp.json();
+  } catch(e) {
+    console.error('API error:', e);
+    return null;
+  }
+}
+
+// ═══ Stats ═══
+async function loadStats() {
+  const data = await api('/api/stats');
+  if (!data) return;
+
+  document.getElementById('statAlive').textContent = data.alive || 0;
+  document.getElementById('statTotal').textContent = data.total || 0;
+  document.getElementById('statUnchecked').textContent = data.unchecked || 0;
+  document.getElementById('statDead').textContent = data.dead || 0;
+  document.getElementById('statAvgLatency').textContent = data.avg_latency ? data.avg_latency + 'ms' : '—';
+  document.getElementById('statMinLatency').textContent = '最低: ' + (data.min_latency ? data.min_latency + 'ms' : '—');
+
+  const pool = data.pool || {};
+  document.getElementById('statAliveSub').textContent = `存活率 ${data.total ? Math.round(data.alive/data.total*100) : 0}%`;
+  if (pool.last_crawl) {
+    const ago = Math.round((Date.now()/1000 - pool.last_crawl));
+    document.getElementById('statTotalSub').textContent = `上次爬取 ${ago}s 前`;
+  }
+  if (pool.last_validate) {
+    const ago = Math.round((Date.now()/1000 - pool.last_validate));
+    document.getElementById('statUncheckedSub').textContent = `上次验证 ${ago}s 前`;
+  }
+  document.getElementById('statDeadSub').textContent = `成功率 ${data.total ? Math.round(data.alive/(data.alive+data.dead || 1)*100) : 0}%`;
+
+  renderDist(data);
+}
+
+// ═══ Distribution ═══
+const protoColors = {http:'#3b82f6', https:'#635bff', socks4:'#ff9f1c', socks5:'#00d924'};
+const countryColors = ['#635bff','#3b82f6','#00d924','#ff9f1c','#df1b41','#8b5cf6','#06b6d4','#ec4899','#f59e0b','#10b981','#6366f1','#14b8a6','#f43f5e','#a855f7','#84cc16'];
+
+function renderDist(data) {
+  // Protocol distribution
+  const protoEl = document.getElementById('protoDist');
+  const protos = data.by_protocol || {};
+  const protoTotal = Object.values(protos).reduce((a,b)=>a+b, 0) || 1;
+  protoEl.innerHTML = Object.entries(protos)
+    .sort((a,b)=>b[1]-a[1])
+    .map(([proto, count]) => {
+      const pct = (count/protoTotal*100).toFixed(1);
+      return `<div class="dist-bar">
+        <div class="dist-label">${proto.toUpperCase()}</div>
+        <div class="dist-track">
+          <div class="dist-fill" style="width:${pct}%;background:${protoColors[proto]||'#697386'}">${count}</div>
+        </div>
+      </div>`;
+    }).join('') || '<div class="empty"><p>暂无数据</p></div>';
+
+  // Country distribution
+  const countryEl = document.getElementById('countryDist');
+  const countries = data.by_country || [];
+  const countryTotal = countries.reduce((a,c)=>a+c.count, 0) || 1;
+  countryEl.innerHTML = countries.map((c, i) => {
+    const pct = (c.count/countryTotal*100).toFixed(1);
+    const flag = countryCodeToFlag(c.code);
+    return `<div class="dist-bar">
+      <div class="dist-label">${flag} ${c.code||'??'}</div>
+      <div class="dist-track">
+        <div class="dist-fill" style="width:${Math.max(pct,8)}%;background:${countryColors[i%countryColors.length]}">${c.count}</div>
+      </div>
+    </div>`;
+  }).join('') || '<div class="empty"><p>暂无数据</p></div>';
+}
+
+function countryCodeToFlag(code) {
+  if (!code || code.length !== 2) return '🌐';
+  const A = 0x1F1E6;
+  return String.fromCodePoint(A + code.charCodeAt(0)-65) + String.fromCodePoint(A + code.charCodeAt(1)-65);
+}
+
+// ═══ Proxy Table ═══
+async function loadProxies() {
+  const proto = document.getElementById('filterProto').value;
+  const anon = document.getElementById('filterAnon').value;
+  const country = document.getElementById('filterCountry').value;
+  const sort = document.getElementById('filterSort').value;
+  let path = `/api/proxies?status=alive&limit=200&sort=${sort}`;
+  if (proto) path += `&protocol=${proto}`;
+  if (anon) path += `&anonymity=${anon}`;
+  if (country) path += `&country=${encodeURIComponent(country)}`;
+
+  const proxies = await api(path);
+  const tbody = document.getElementById('proxyTable');
+
+  if (!proxies || proxies.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7"><div class="empty">
+      <div class="icon">📭</div>
+      <p>暂无可用代理</p>
+      <div class="hint">代理池正在后台爬取和验证中，请稍候</div>
+    </div></td></tr>`;
+    document.getElementById('proxyCount').textContent = '';
+    return;
+  }
+
+  document.getElementById('proxyCount').textContent = `共 ${proxies.length} 条`;
+  tbody.innerHTML = proxies.map(p => {
+    const protoClass = `proto-${p.protocol}`;
+    const lat = p.latency || 0;
+    const latClass = lat < 500 ? 'lat-good' : lat < 1500 ? 'lat-mid' : 'lat-bad';
+    const latPct = Math.min(lat/3000*100, 100);
+    const anonClass = `anon-${p.anonymity||'unknown'}`;
+    const anonText = p.anonymity || 'unknown';
+    const flag = countryCodeToFlag(p.country_code);
+    const country = p.country || 'Unknown';
+    const source = (p.source||'').substring(0,14);
+    const lastCheck = p.last_check ? timeAgo(p.last_check) : '—';
+    return `<tr>
+      <td><span class="proto-badge ${protoClass}">${p.protocol}</span></td>
+      <td style="font-family:var(--mono);font-weight:600">${p.ip}:${p.port}</td>
+      <td><div class="latency-bar"><div class="bar"><div class="fill ${latClass}" style="width:${latPct}%"></div></div>${lat}ms</div></td>
+      <td><span class="country-flag">${flag}</span>${country}</td>
+      <td><span class="anon-badge ${anonClass}">${anonText}</span></td>
+      <td style="color:var(--text-muted);font-size:12px">${source}</td>
+      <td style="color:var(--text-muted);font-size:12px">${lastCheck}</td>
+    </tr>`;
+  }).join('');
+}
+
+function timeAgo(ts) {
+  const s = Math.floor(Date.now()/1000 - ts);
+  if (s < 60) return s + 's前';
+  if (s < 3600) return Math.floor(s/60) + 'm前';
+  if (s < 86400) return Math.floor(s/3600) + 'h前';
+  return Math.floor(s/86400) + 'd前';
+}
+
+// ═══ Connect / Disconnect ═══
+async function connectProxy() {
+  const btn = document.getElementById('connectBtn');
+  const country = document.getElementById('connectCountry').value;
+  const proto = document.getElementById('connectProto').value;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> 连接中...';
+
+  let path = '/api/connect';
+  const params = [];
+  if (proto) params.push(`protocol=${proto}`);
+  if (country) params.push(`country=${encodeURIComponent(country)}`);
+  if (params.length) path += '?' + params.join('&');
+
+  const data = await api(path, 'POST');
+  btn.disabled = false;
+  btn.innerHTML = '连接代理';
+
+  if (!data || data.error) {
+    showToast(data?.error || '连接失败', 'error');
+    return;
+  }
+
+  const proxy = data.proxy;
+  document.getElementById('connectTitle').textContent = '✓ 代理已连接';
+  document.getElementById('connectDesc').textContent = `协议: ${proxy.protocol} · 延迟: ${proxy.latency}ms · 国家: ${proxy.country||'?'}`;
+  document.getElementById('currentProxyAddr').textContent = `${proxy.protocol}://${proxy.ip}:${proxy.port}`;
+  document.getElementById('currentProxyAddr').style.display = 'inline-block';
+
+  // Show command hint
+  const instr = data.instructions || {};
+  const cmd = instr.bash || '';
+  if (cmd) {
+    document.getElementById('cmdText').textContent = cmd;
+    document.getElementById('cmdHint').style.display = 'block';
+  }
+
+  document.getElementById('connectBtn').style.display = 'none';
+  document.getElementById('disconnectBtn').style.display = 'inline-flex';
+
+  // Update badge
+  const badge = document.getElementById('connBadge');
+  badge.classList.add('connected');
+  document.getElementById('connText').textContent = `${proxy.ip}:${proxy.port}`;
+
+  showToast(`已连接到 ${proxy.ip}:${proxy.port} (${proxy.latency}ms)`, 'success');
+}
+
+async function disconnectProxy() {
+  await api('/api/disconnect', 'POST');
+
+  document.getElementById('connectTitle').textContent = '一键代理连接';
+  document.getElementById('connectDesc').textContent = '从代理池中自动选择延迟最低的可用代理，一键设置系统代理';
+  document.getElementById('currentProxyAddr').style.display = 'none';
+  document.getElementById('cmdHint').style.display = 'none';
+  document.getElementById('connectBtn').style.display = 'inline-flex';
+  document.getElementById('disconnectBtn').style.display = 'none';
+
+  const badge = document.getElementById('connBadge');
+  badge.classList.remove('connected');
+  document.getElementById('connText').textContent = '未连接';
+
+  showToast('代理已断开', 'success');
+}
+
+async function checkCurrentProxy() {
+  const data = await api('/api/current');
+  if (data && data.connected) {
+    const proxy = data.proxy;
+    document.getElementById('connectTitle').textContent = '✓ 代理已连接';
+    document.getElementById('connectDesc').textContent = `协议: ${proxy.protocol} · 延迟: ${proxy.latency}ms · 国家: ${proxy.country||'?'}`;
+    document.getElementById('currentProxyAddr').textContent = `${proxy.protocol}://${proxy.ip}:${proxy.port}`;
+    document.getElementById('currentProxyAddr').style.display = 'inline-block';
+    document.getElementById('connectBtn').style.display = 'none';
+    document.getElementById('disconnectBtn').style.display = 'inline-flex';
+
+    const badge = document.getElementById('connBadge');
+    badge.classList.add('connected');
+    document.getElementById('connText').textContent = `${proxy.ip}:${proxy.port}`;
+  }
+}
+
+// ═══ Refresh Pool ═══
+async function refreshPool() {
+  const btn = document.getElementById('refreshBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> 刷新中...';
+
+  const data = await api('/api/refresh', 'POST');
+  btn.disabled = false;
+  btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 12a9 9 0 11-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg> 刷新池';
+
+  if (data && !data.error) {
+    showToast(`爬取 ${data.crawled} 个，验证 ${data.validated} 个，存活 ${data.alive} 个`, 'success');
+    loadStats();
+    loadProxies();
+  } else {
+    showToast('刷新失败', 'error');
+  }
+}
+
+// ═══ Toast ═══
+function showToast(msg, type='') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show ' + type;
+  setTimeout(() => t.className = 'toast ' + type, 3500);
+}
+
+// ═══ Copy Command ═══
+function copyCmd() {
+  const text = document.getElementById('cmdText').textContent;
+  navigator.clipboard.writeText(text).then(() => {
+    showToast('命令已复制到剪贴板', 'success');
+  });
+}
+
+// ═══ Countries ═══
+async function loadCountries() {
+  const countries = await api('/api/countries');
+  if (!countries || !countries.length) return;
+
+  const flag = c => countryCodeToFlag(c.code);
+  const options = countries.map(c =>
+    `<option value="${c.code}">${flag(c)} ${c.name} (${c.count})</option>`
+  ).join('');
+
+  // Populate both dropdowns
+  const connectSel = document.getElementById('connectCountry');
+  const filterSel = document.getElementById('filterCountry');
+  // Preserve current selection
+  const connectVal = connectSel.value;
+  const filterVal = filterSel.value;
+  connectSel.innerHTML = '<option value="">🌍 全球 (自动)</option>' + options;
+  filterSel.innerHTML = '<option value="">全部国家</option>' + options;
+  connectSel.value = connectVal;
+  filterSel.value = filterVal;
+}
+
+// ═══ Auto Refresh ═══
+function startAutoRefresh() {
+  if (autoRefreshTimer) clearInterval(autoRefreshTimer);
+  let tick = 0;
+  autoRefreshTimer = setInterval(() => {
+    loadStats();
+    loadProxies();
+    // Reload countries every 30s (6 ticks)
+    if (++tick % 6 === 0) loadCountries();
+  }, 5000);
+}
+
+// ═══ Init ═══
+(async function init() {
+  await loadStats();
+  await loadCountries();
+  await loadProxies();
+  await checkCurrentProxy();
+  startAutoRefresh();
+})();
+</script>
+</body>
+</html>
